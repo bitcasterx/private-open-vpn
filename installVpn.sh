@@ -129,4 +129,9 @@ $(cat ta.key)
 </tls-auth>
 EOF
 
+# Сохранение правил iptables для автозагрузки
+sudo apt install -y iptables-persistent
+sudo netfilter-persistent save
+sudo systemctl enable netfilter-persistent
+
 echo "OpenVPN сервер настроен. Клиентский конфигурационный файл создан: $CLIENT_CONFIG"
