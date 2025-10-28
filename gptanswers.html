@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OpenVPN Setup Guide</title>
+    <style>
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+        th, td {
+            border: 1px solid #000;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background-color: #f2f2f2;
+        }
+        .server {
+            background-color: #d9f9d9;
+        }
+        .client {
+            background-color: #f9d9d9;
+        }
+    </style>
+</head>
+<body>
+    <h1>OpenVPN Setup Guide</h1>
+    <table>
+        <tr>
+            <th>Вопрос</th>
+            <th>Ответ</th>
+            <th>Где вводить</th>
+        </tr>
+        <tr>
+            <td>Как обновить систему и установить OpenVPN?</td>
+            <td>
+                <pre>
+apt-get update
+apt-get upgrade -y
+apt-get install -y openvpn easy-rsa iptables-persistent
+                </pre>
+            </td>
+            <td class="server">Сервер</td>
+        </tr>
+        <tr>
+            <td>Как настроить easy-rsa для OpenVPN?</td>
+            <td>
+                <pre>
+make-cadir ~/openvpn-ca
+cd ~/openvpn-ca
+cp /usr/share/easy-rsa/* ./
+./easyrsa init-pki
+./easyrsa build-ca nopass
+./easyrsa gen-req server nopass
+./easyrsa sign-req server server
+./easyrsa gen-dh
+openvpn --genkey --secret ta.key
+                </pre>
+            </td>
+            <td class="server">Сервер</td>
+        </tr>
+        <tr>
+            <td>Как создать клиентский сертификат?</td>
+            <td>
+                <pre>
+./easyrsa gen-req client1 nopass
+./easyrsa sign-req client client1
+                </pre>
+            </td>
+            <td class="server">Сервер</td>
+        </tr>
+        <tr>
+            <td>Куда копировать файлы конфигурации и ключи?</td>
+            <td>
+                <pre>
+cp pki/ca.crt pki/issued/server.crt pki/private/server.key pki/dh.pem ta.key /etc/openvpn/
+mkdir -p /etc/openvpn/ccd
+cp pki/issued/client1.crt pki/private/client1.key ~/client/
+                </pre>
+            </td>
+            <td class="server">Сервер</td>
+        </tr>
+        <tr>
+            <td>Как создать конфигурационный файл сервера OpenVPN?</td>
+            <td>
+                <pre>
+cat << EOF > /etc/openvpn/server.conf
+port 1194
+proto udp
+dev tun
+ca ca.crt
+cert server.crt
+key server.key
+dh dh.pem
+server 10.8.0.0 255.255.255.0
+ifconfig-pool-persist ipp.txt
+push "redirect-gateway def1 bypass-dhcp"
+push "dhcp-option DNS 8.8.8.8"
+push "dhcp-option DNS 8.8.4.4"
+keepalive 10 120
+tls-auth ta.key 0
+cipher AES-256-CBC
+persist-key
+persist-tun
+log /dev/null
+status /dev/null
+verb 3
+client-to-client
+duplicate-cn
+EOF
+                </pre>
+            </td>
+            <td class="server">Сервер</td>
+        </tr>
+        <tr>
+            <td>Как включить IP forwarding?</td>
+            <td>
+                <pre>
+echo "net.ipv4.ip_forward = 1" >> /etc/sysctl.conf
+sysctl -p
+                </pre>
+            </td>
+            <td class="server">Сервер</td>
+        </tr>
+        <tr>
+            <td>Как настроить правила IPTables?</td>
+            <td>
+                <pre>
+iptables -t nat -A POSTROUTING -s 10.8.0.0/24 -o ens3 -j MASQUERADE
+iptables -A FORWARD -m state --state RELATED,ESTABLISHED -j ACCEPT
+iptables -A FORWARD -s 10.8.0.0/24 -j ACCEPT
+netfilter-persistent save
+                </pre>
+            </td>
+            <td class="server">Сервер</td>
+        </tr>
+        <tr>
+            <td>Как перезапустить OpenVPN сервер?</td>
+            <td>
+                <pre>
+systemctl start openvpn@server
+systemctl enable openvpn@server
+                </pre>
+            </td>
+            <td class="server">Сервер</td>
+        </tr>
+        <tr>
+            <td>Как создать клиентскую конфигурацию?</td>
+            <td>
+                <pre>
+cat << EOF > ~/client/client.ovpn
+client
+dev tun
+proto udp
+remote $(curl -s ifconfig.me) 1194
+resolv-retry infinite
+nobind
+persist-key
+persist-tun
+remote-cert-tls server
+auth SHA256
+cipher AES-256-CBC
+key-direction 1
+verb 3
+<ca>
+$(cat ~/openvpn-ca/pki/ca.crt)
+</ca>
+<cert>
+$(cat ~/client/client1.crt)
+</cert>
+<key>
+$(cat ~/client/client1.key)
+</key>
+<tls-auth>
+$(cat /etc/openvpn/ta.key)
+</tls-auth>
+EOF
+                </pre>
+            </td>
+            <td class="server">Сервер</td>
+        </tr>
+        <tr>
+            <td>Как отключить ведение логов сервером?</td>
+            <td>
+                <pre>
+log /dev/null
+status /dev/null
+                </pre>
+                в <code>/etc/openvpn/server.conf</code>
+            </td>
+            <td class="server">Сервер</td>
+        </tr>
+    </table>
+</body>
+</html>
+
