@@ -78,12 +78,19 @@ echo "y" | sudo ufw enable
 
 # Добавление правил NAT
 #sudo sed -i '1s/^/*nat\n:POSTROUTING ACCEPT [0:0]\n-A POSTROUTING -s 10.8.0.0\/8 -o eth0 -j MASQUERADE\nCOMMIT\n/' /etc/ufw/before.rules
-sudo iptables -t nat -A POSTROUTING -s 10.8.0.0/24 -o eth0 -j MASQUERADE
-sudo ufw route allow in on tun0 out on eth0
-sudo ufw route allow in on eth0 out on tun0
+#sudo iptables -t nat -A POSTROUTING -s 10.8.0.0/24 -o eth0 -j MASQUERADE
+EXT_IF=$(ip route get 8.8.8.8 | awk '{print $5; exit}')
+iptables -t nat -C POSTROUTING -s 10.8.0.0/24 -o "$EXT_IF" -j MASQUERADE 2>/dev/null || \
+iptables -t nat -A POSTROUTING -s 10.8.0.0/24 -o "$EXT_IF" -j MASQUERADE
+sudo ufw route allow in on tun0 out on "$EXT_IF"
+sudo ufw route allow in on "$EXT_IF" out on tun0
 sudo ufw default allow outgoing
 sudo ufw disable
 sudo ufw enable
+
+sed -i 's/^#\?net\.ipv4\.ip_forward=.*/net.ipv4.ip_forward=1/' /etc/sysctl.conf
+echo "net.ipv4.ip_forward=1" > /etc/sysctl.d/99-forwarding.conf
+sysctl --system >/dev/null
 
 sudo apt install iptables-persistent -y
 
@@ -123,4 +130,3 @@ $(cat ta.key)
 EOF
 
 echo "OpenVPN сервер настроен. Клиентский конфигурационный файл создан: $CLIENT_CONFIG"
-
