@@ -68,14 +68,34 @@ EOF
 sudo sed -i 's/^#*net.ipv4.ip_forward=.*/net.ipv4.ip_forward=1/' /etc/sysctl.conf
 sudo sysctl -p
 
-# Определение интерфейса
-IFACE=$(ip route | grep '^default' | awk '{print $5}')
-echo "[*] Обнаружен интерфейс: $IFACE"
+# Определение интерфейса (более надежный метод)
+EXT_IF=$(ip route get 8.8.8.8 | awk '{print $5; exit}')
+if [ -z "$EXT_IF" ]; then
+  echo "Ошибка: Не удалось определить внешний интерфейс!"
+  exit 1
+fi
+echo "[*] Обнаружен внешний интерфейс: $EXT_IF"
 
 # Настройка iptables
-sudo iptables -t nat -A POSTROUTING -s 10.8.0.0/24 -o $IFACE -j MASQUERADE
+sudo iptables -t nat -C POSTROUTING -s 10.8.0.0/24 -o "$EXT_IF" -j MASQUERADE 2>/dev/null || \
+sudo iptables -t nat -A POSTROUTING -s 10.8.0.0/24 -o "$EXT_IF" -j MASQUERADE
 sudo iptables -A FORWARD -m state --state RELATED,ESTABLISHED -j ACCEPT
 sudo iptables -A FORWARD -s 10.8.0.0/24 -j ACCEPT
+
+# Настройка UFW (если установлен)
+if command -v ufw &> /dev/null; then
+  echo "[*] Настройка UFW..."
+  # Разрешить OpenVPN порт
+  sudo ufw allow 1194/udp
+  # Разрешить SSH (чтобы не потерять доступ)
+  sudo ufw allow OpenSSH
+  # Настройка маршрутизации для tun0
+  sudo ufw route allow in on tun0 out on "$EXT_IF"
+  sudo ufw route allow in on "$EXT_IF" out on tun0
+  # Разрешить исходящие соединения
+  sudo ufw default allow outgoing
+  echo "[*] UFW настроен"
+fi
 
 # Сохранение правил
 sudo netfilter-persistent save
